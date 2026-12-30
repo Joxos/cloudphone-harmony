@@ -209,13 +209,14 @@ export struct ArkWebView {
    * （落盘逻辑下沉 utils/BlobSaver 与文件中心共用）；结果 toast 反馈。
    */
   private async saveShotPng(b64: string, fileName: string): Promise<void> {
-    const bytes = BlobSaver.fromBase64(b64);
+    const bytes = await BlobSaver.fromBase64Async(b64);
     const ctx = this.getUIContext().getHostContext() as common.Context;
     const ret = await BlobSaver.save(ctx, bytes, fileName);
     if (ret === 'ok') {
       this.getUIContext().getPromptAction().showToast({ message: '截图已保存' });
     } else if (ret === 'error') {
       Logger.info('ArkWebView', '截图保存失败');
+      this.getUIContext().getPromptAction().showToast({ message: '截图保存失败' });
     }
     // cancel=用户在选择器取消（静默）
   }

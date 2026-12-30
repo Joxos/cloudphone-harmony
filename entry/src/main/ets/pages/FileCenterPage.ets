@@ -98,7 +98,7 @@ export struct FileCenterPage {
    * 结果 toast（取消静默）。
    */
   private async saveFile(b64: string, fileName: string): Promise<void> {
-    const bytes = BlobSaver.fromBase64(b64);
+    const bytes = await BlobSaver.fromBase64Async(b64);
     const ctx = this.getUIContext().getHostContext() as common.Context;
     const ret = await BlobSaver.save(ctx, bytes, fileName);
     if (ret === 'ok') {

@@ -109,15 +109,39 @@ export struct TasksPage {
         this.toast(`文件超过 200MB 上限（当前 ${(st.size / 1048576).toFixed(0)}MB）`);
         return;
       }
-      const bytes: Uint8Array = new Uint8Array(st.size);
       const file: fileIo.File = await fileIo.open(uris[0], fileIo.OpenMode.READ_ONLY);
+      const chunks: Uint8Array[] = [];
+      let totalRead: number = 0;
+      const chunkCap: number = 1024 * 1024;
       try {
-        const count: number = await fileIo.read(file.fd, bytes.buffer);
-        if (count !== st.size) {
+        while (totalRead < st.size) {
+          const want: number = Math.min(chunkCap, st.size - totalRead);
+          const buf: ArrayBuffer = new ArrayBuffer(want);
+          const count: number = await fileIo.read(file.fd, buf, { offset: totalRead, length: want });
+          if (count <= 0) {
+            break;
+          }
+          chunks.push(new Uint8Array(buf, 0, count));
+          totalRead += count;
+        }
+        if (totalRead !== st.size) {
           throw new Error('文件读取不完整');
         }
       } finally {
         await fileIo.close(file);
+      }
+      let bytes: Uint8Array;
+      if (chunks.length === 0) {
+        bytes = new Uint8Array(0);
+      } else if (chunks.length === 1) {
+        bytes = chunks[0];
+      } else {
+        bytes = new Uint8Array(totalRead);
+        let pos: number = 0;
+        for (let i = 0; i < chunks.length; i++) {
+          bytes.set(chunks[i], pos);
+          pos += chunks[i].byteLength;
+        }
       }
       this.fileBytes = bytes;
       const seg = uris[0].split('/').pop() || 'file.bin';
