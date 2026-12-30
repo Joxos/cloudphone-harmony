@@ -47,6 +47,7 @@ export struct TasksPage {
   @State taskType: string = 'push_file'; // install（.apk）| push_file
   @State destPath: string = '';
   @State fileBusy: boolean = false;
+  @State pickingFile: boolean = false;
   /** 已选文件字节（整读驻留；非 UI 态不入 @State） */
   private fileBytes: Uint8Array = new Uint8Array(0);
 
@@ -92,23 +93,32 @@ export struct TasksPage {
    * 上限 200MB（读入内存防移动端 OOM；流式上传列后续）。
    */
   private async pickFile(): Promise<void> {
-    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
-    const vp = new picker.DocumentViewPicker(ctx);
-    const uris = await vp.select({ maxSelectNumber: 1 });
-    if (uris === undefined || uris.length === 0) {
+    if (this.pickingFile || this.fileBusy) {
       return;
     }
+    this.pickingFile = true;
     try {
-      // 大小经 statSync（File 句柄只有 fd/path，无 length）；超限在打开前拒绝
-      const st = fileIo.statSync(uris[0]);
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const vp: picker.DocumentViewPicker = new picker.DocumentViewPicker(ctx);
+      const uris: string[] = await vp.select({ maxSelectNumber: 1 });
+      if (uris === undefined || uris.length === 0) {
+        return;
+      }
+      const st: fileIo.Stat = await fileIo.stat(uris[0]);
       if (st.size > FILE_SIZE_CAP) {
         this.toast(`文件超过 200MB 上限（当前 ${(st.size / 1048576).toFixed(0)}MB）`);
         return;
       }
-      const file = fileIo.openSync(uris[0], fileIo.OpenMode.READ_ONLY);
-      const bytes = new Uint8Array(st.size);
-      fileIo.readSync(file.fd, bytes.buffer); // 返回读入字节数，数据进 buffer
-      fileIo.closeSync(file);
+      const bytes: Uint8Array = new Uint8Array(st.size);
+      const file: fileIo.File = await fileIo.open(uris[0], fileIo.OpenMode.READ_ONLY);
+      try {
+        const count: number = await fileIo.read(file.fd, bytes.buffer);
+        if (count !== st.size) {
+          throw new Error('文件读取不完整');
+        }
+      } finally {
+        await fileIo.close(file);
+      }
       this.fileBytes = bytes;
       const seg = uris[0].split('/').pop() || 'file.bin';
       this.pickedName = decodeURIComponent(seg);
@@ -119,6 +129,8 @@ export struct TasksPage {
       }
     } catch (e) {
       this.toast('读取文件失败');
+    } finally {
+      this.pickingFile = false;
     }
   }
 
@@ -140,7 +152,7 @@ export struct TasksPage {
       this.toast('请输入手机目标绝对路径');
       return;
     }
-    if (this.fileBusy) {
+    if (this.fileBusy || this.pickingFile) {
       return;
     }
     this.fileBusy = true;
@@ -305,6 +317,7 @@ export struct TasksPage {
 
             Row({ space: 8 }) {
               Button('选择文件').fontSize(13).height(34)
+                .enabled(!this.pickingFile && !this.fileBusy)
                 .onClick(() => { this.pickFile(); })
               Text(this.pickedName.length > 0 ?
                 `${this.pickedName} · ${(this.pickedSize / 1048576).toFixed(1)}MB` : '未选择文件')
@@ -339,7 +352,7 @@ export struct TasksPage {
               .height(38)
               .fontSize(13)
               .margin({ top: 8 })
-              .enabled(!this.fileBusy && this.pickedName.length > 0)
+              .enabled(!this.fileBusy && !this.pickingFile && this.pickedName.length > 0)
               .onClick(() => { this.submitFileTask(); })
           }
           .width('100%')

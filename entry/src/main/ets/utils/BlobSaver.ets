@@ -27,10 +27,16 @@ export class BlobSaver {
       if (uris.length === 0) {
         return 'cancel';
       }
-      const file = fileIo.openSync(uris[0],
+      const file: fileIo.File = await fileIo.open(uris[0],
         fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
-      fileIo.writeSync(file.fd, bytes.buffer);
-      fileIo.closeSync(file);
+      try {
+        const count: number = await fileIo.write(file.fd, bytes.buffer);
+        if (count !== bytes.buffer.byteLength) {
+          return 'error';
+        }
+      } finally {
+        await fileIo.close(file);
+      }
       return 'ok';
     } catch (e) {
       Logger.warn('BlobSaver', '保存取消或失败');
